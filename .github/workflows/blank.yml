@@ -1,0 +1,907 @@
+//Backend//api//
+<?php
+include "config.php";
+header("Content-Type: application/json");
+
+$action = $_GET['action'] ?? '';
+
+/* LOGIN */
+if($action=="login"){
+    $d=json_decode(file_get_contents("php://input"),true);
+    $res=$conn->query("SELECT role FROM users 
+        WHERE email='{$d['email']}' AND password='{$d['password']}'");
+    echo json_encode($res->fetch_assoc());
+}
+
+/* MENU */
+if($action=="menu"){
+    echo json_encode(
+        $conn->query("SELECT * FROM menu")
+        ->fetch_all(MYSQLI_ASSOC)
+    );
+}
+
+/* PLACE ORDER + INVENTORY DEDUCTION */
+if($action=="order"){
+    $d=json_decode(file_get_contents("php://input"),true);
+    $total=0;
+    $itemNames = array_column($d['items'], 'name');
+    $items = implode(', ', $itemNames);
+    foreach($d['items'] as $i){
+        $p=$conn->query("SELECT price FROM menu WHERE id=".$i['id'])
+                ->fetch_assoc()['price'];
+        $total += $p*$i['qty'];
+    }
+
+    $conn->query("INSERT INTO orders(customer_name,total,items)
+                  VALUES('{$d['name']}',$total,'$items')");
+
+    $conn->query("UPDATE inventory SET quantity=quantity-1");
+
+    echo json_encode(["success"=>true]);
+}
+
+/* TRACK ORDER */
+if($action=="track"){
+    $r=$conn->query("SELECT * FROM orders ORDER BY id DESC");
+    echo json_encode($r->fetch_all(MYSQLI_ASSOC));
+}
+
+/* ADMIN DATA */
+if($action=="admin"){
+    echo json_encode([
+        "orders"=>$conn->query("SELECT * FROM orders")->fetch_all(MYSQLI_ASSOC),
+        "inventory"=>$conn->query("SELECT * FROM inventory")->fetch_all(MYSQLI_ASSOC)
+    ]);
+}
+
+/* UPDATE STATUS */
+if($action=="status"){
+    $conn->query("UPDATE orders SET status='{$_GET['status']}' 
+                  WHERE id={$_GET['id']}");
+}
+
+Backend//config//
+
+<?php
+$conn = new mysqli("localhost","root","","restaurant_system");
+if($conn->connect_error){
+    die("DB Connection Failed");
+}
+?>
+//Database//schema//
+CREATE DATABASE restaurant_system;
+USE restaurant_system;
+
+-- USERS
+CREATE TABLE users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(100),
+    password VARCHAR(100),
+    role ENUM('admin','user')
+);
+
+INSERT INTO users VALUES
+(1,'admin@rest.com','admin123','admin'),
+(2,'user@rest.com','user123','user');
+
+-- MENU
+CREATE TABLE menu (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100),
+    price INT
+);
+
+INSERT INTO menu VALUES
+(1,'Zinger Burger',450),
+(2,'Pizza',1200),
+(3,'Fries',200);
+
+-- INVENTORY
+CREATE TABLE inventory (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100),
+    quantity INT
+);
+
+INSERT INTO inventory VALUES
+(1,'Chicken',50),
+(2,'Flour',30);
+
+-- ORDERS
+CREATE TABLE orders (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    customer_name VARCHAR(100),
+    status ENUM('preparing','ready') DEFAULT 'preparing',
+    total INT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+Alter table orders add column items TEXT;
+
+\\Frontend\\admin\\css
+/* ===== ADMIN PANEL CSS ===== */
+
+*{
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+  font-family: 'Segoe UI', Tahoma, sans-serif;
+}
+
+body{
+  background:#f4f6f9;
+  min-height:100vh;
+  padding:20px;
+}
+
+/* ===== Header ===== */
+.header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  background:#ffffff;
+  padding:15px 20px;
+  border-radius:12px;
+  box-shadow:0 4px 12px rgba(0,0,0,0.08);
+  margin-bottom:25px;
+}
+
+.header h2{
+  color:#333;
+  font-size:22px;
+}
+
+/* Logout button */
+.logout-btn{
+  background:#dc3545;
+  color:#fff;
+  border:none;
+  padding:8px 16px;
+  border-radius:6px;
+  cursor:pointer;
+  transition:0.3s;
+}
+
+.logout-btn:hover{
+  background:#c82333;
+}
+
+/* ===== Sections ===== */
+.section{
+  margin-bottom:25px;
+}
+
+h3{
+  margin-bottom:10px;
+  color:#555;
+}
+
+/* Cards */
+#inventory, #orders{
+  background:#fff;
+  padding:15px;
+  border-radius:10px;
+  box-shadow:0 5px 15px rgba(0,0,0,0.08);
+}
+
+/* Orders list */
+#orders{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+
+/* Buttons inside inventory/orders */
+button{
+  background:#28a745;
+  color:#fff;
+  border:none;
+  padding:5px 10px;
+  border-radius:5px;
+  cursor:pointer;
+  margin-left:10px;
+  transition:0.3s;
+}
+
+button:hover{
+  background:#218838;
+}
+
+/* ===== MOBILE ===== */
+@media(max-width:600px){
+  .header{
+    flex-direction:column;
+    gap:10px;
+    text-align:center;
+  }
+}
+/* ===== Inventory Cards ===== */
+.inventory-card {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  padding:12px;
+  border-radius:8px;
+  background:#f9fafb;
+  box-shadow:0 2px 6px rgba(0,0,0,0.05);
+}
+
+.inventory-card:not(:last-child) {
+  margin-bottom:10px;
+}
+
+.inv-name {
+  font-weight:600;
+  color:#333;
+}
+
+.inv-qty {
+  color:#555;
+}
+
+/* ===== Order Cards ===== */
+.order-card {
+  padding:15px;
+  border-radius:10px;
+  background:#ffffff;
+  box-shadow:0 4px 12px rgba(0,0,0,0.08);
+}
+
+.order-header {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  margin-bottom:10px;
+}
+
+.order-id {
+  font-weight:600;
+  color:#333;
+}
+
+.order-status {
+  padding:4px 10px;
+  border-radius:20px;
+  font-size:12px;
+  font-weight:600;
+}
+
+/* Status colors */
+.status-pending {
+  background:#fff3cd;
+  color:#856404;
+}
+
+.status-ready {
+  background:#d4edda;
+  color:#155724;
+}
+
+.order-body {
+  font-size:14px;
+  color:#555;
+  line-height:1.6;
+  margin-bottom:10px;
+}
+
+.order-actions {
+  text-align:right;
+}
+
+\\Frontend\\admin\\html\\
+<!DOCTYPE html>
+<html>
+<head>
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <h2>Admin Dashboard</h2>
+  <button class="logout-btn" onclick="logout()">Logout</button>
+</div>
+
+<!-- Content -->
+<div class="section">
+  <h3>Inventory</h3>
+  <div id="inventory"></div>
+</div>
+
+<div class="section">
+  <h3>Orders</h3>
+  <div id="orders"></div>
+</div>
+
+<script src="admin.js"></script>
+<script>
+  function logout() {
+    window.location.href = "../auth/login.html";
+  }
+</script>
+
+</body>
+</html>
+
+\\Frontend\\admin\\html
+<!DOCTYPE html>
+<html>
+<head>
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <h2>Admin Dashboard</h2>
+  <button class="logout-btn" onclick="logout()">Logout</button>
+</div>
+
+<!-- Content -->
+<div class="section">
+  <h3>Inventory</h3>
+  <div id="inventory"></div>
+</div>
+
+<div class="section">
+  <h3>Orders</h3>
+  <div id="orders"></div>
+</div>
+
+<script src="admin.js"></script>
+<script>
+  function logout() {
+    window.location.href = "../auth/login.html";
+  }
+</script>
+
+</body>
+</html>
+
+\\Frontend\\admin\\js
+
+// ---------------- DOM Elements ----------------
+const invDiv = document.getElementById('inventory');
+const ordDiv = document.getElementById('orders');
+
+// ---------------- Fetch Admin Data ----------------
+function fetchAdminData() {
+  fetch("../../backend/api.php?action=admin")
+    .then(res => res.json())
+    .then(data => {
+      renderInventory(data.inventory);
+      renderOrders(data.orders);
+    })
+    .catch(err => console.error("Admin fetch error:", err));
+}
+
+// ---------------- Render Inventory ----------------
+// ---------------- Render Inventory ----------------
+function renderInventory(inventory) {
+  invDiv.innerHTML = '';
+
+  inventory.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'inventory-card';
+
+    div.innerHTML = `
+      <div class="inv-name">${item.name}</div>
+      <div class="inv-qty">
+        Stock: <strong>${item.quantity}</strong>
+      </div>
+    `;
+
+    invDiv.appendChild(div);
+  });
+}
+
+
+// ---------------- Render Orders ----------------
+function renderOrders(orders) {
+  ordDiv.innerHTML = 'No Orders Yet';
+
+  orders.forEach(order => {
+    const div = document.createElement('div');
+    div.className = 'order-card';
+
+    div.innerHTML = `
+      <div class="order-header">
+        <span class="order-id">#${order.id}</span>
+        <span class="order-status status-${order.status.toLowerCase()}">
+          ${order.status}
+        </span>
+      </div>
+
+      <div class="order-body">
+        <div><strong>Customer:</strong> ${order.customer_name}</div>
+        <div><strong>Items:</strong> ${order.items}</div>
+        <div><strong>Total:</strong> PKR ${order.total}</div>
+      </div>
+
+      <div class="order-actions">
+        <button onclick="markReady(${order.id})">Mark Ready</button>
+      </div>
+    `;
+
+    ordDiv.appendChild(div);
+  });
+}
+
+
+// ---------------- Mark Order Ready ----------------
+function markReady(id) {
+  fetch(`../../backend/api.php?action=status&id=${id}&status=ready`)
+    .then(() => fetchAdminData()) // Refresh data after update
+    .catch(err => console.error("Status update error:", err));
+}
+
+// ---------------- Initial Load ----------------
+fetchAdminData();
+
+// ---------------- Optional: Auto refresh every 10 seconds ----------------
+setInterval(fetchAdminData, 10000);
+
+
+\\frontend\\auth\\login\\css
+
+* {
+  box-sizing: border-box;
+  font-family: 'Segoe UI', Tahoma, sans-serif;
+}
+
+body {
+  margin: 0;
+  height: 100vh;
+  background: linear-gradient(135deg, #667eea, #764ba2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Container */
+.login-container {
+  width: 100%;
+  max-width: 400px;
+  padding: 20px;
+}
+
+/* Card */
+.login-card {
+  background: #ffffff;
+  padding: 30px;
+  border-radius: 16px;
+  box-shadow: 0 20px 40px rgba(0,0,0,0.15);
+  text-align: center;
+}
+
+/* Heading */
+.login-card h2 {
+  margin-bottom: 5px;
+  color: #333;
+}
+
+.subtitle {
+  font-size: 14px;
+  color: #777;
+  margin-bottom: 25px;
+}
+
+/* Inputs */
+.input-group {
+  margin-bottom: 15px;
+}
+
+.input-group input {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid #ddd;
+  font-size: 14px;
+  transition: 0.3s;
+}
+
+.input-group input:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 0 2px rgba(102,126,234,0.2);
+}
+
+/* Button */
+button {
+  width: 100%;
+  padding: 12px;
+  border: none;
+  border-radius: 8px;
+  background: #667eea;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.3s;
+}
+
+button:hover {
+  background: #5a67d8;
+}
+
+/* Footer */
+.footer-text {
+  margin-top: 20px;
+  font-size: 12px;
+  color: #999;
+}
+
+\\Frontend\\auth\\login\\html
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Login</title>
+  <link rel="stylesheet" href="login.css">
+</head>
+<body>
+
+<div class="login-container">
+  <div class="login-card">
+    <h2>Welcome Back</h2>
+    <p class="subtitle">Please login to continue</p>
+
+    <div class="input-group">
+      <input id="email" type="email" placeholder="Email">
+    </div>
+
+    <div class="input-group">
+      <input id="pass" type="password" placeholder="Password">
+    </div>
+
+    <button onclick="login()">Login</button>
+
+    <p class="footer-text">Secure Admin & User Access</p>
+  </div>
+</div>
+
+<script>
+function login(){
+  fetch("../../backend/api.php?action=login",{
+    method:"POST",
+    body:JSON.stringify({
+      email: email.value,
+      password: pass.value
+    })
+  })
+  .then(r => r.json())
+  .then(d => {
+    if(d.role === "admin") {
+      location = "../admin/admin.html";
+    } else {
+      location = "../user/index.html";
+    }
+  });
+}
+</script>
+
+</body>
+</html>
+
+\\Frontend\\user\\index.html\\
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>User Dashboard</title>
+  <link rel="stylesheet" href="user.css">
+</head>
+<body>
+
+<!-- Top bar -->
+<div class="top-bar">
+  <h2>User Dashboard</h2>
+  <button onclick="logout()" class="logout-btn">Logout</button>
+</div>
+
+<!-- Menu -->
+<h3>Menu</h3>
+<div id="menu"></div>
+
+<!-- Main Section -->
+<div class="main-container">
+
+  <!-- LEFT: Cart -->
+  <div class="cart-section">
+    <h3>Cart</h3>
+    <div id="cart"></div>
+  </div>
+
+  <!-- RIGHT: Order Area -->
+  <div class="order-section">
+    <h3>Order Details</h3>
+
+    <input id="name" placeholder="Your Name">
+
+    <button onclick="order()">Place Order</button>
+
+    <h4>Your Orders</h4>
+    <div id="orders"></div>
+  </div>
+
+</div>
+
+
+<video id="vid" width="300" autoplay loop muted>
+  <source src="https://www.w3schools.com/html/mov_bbb.mp4" type="video/mp4">
+</video>
+
+<script src="user.js"></script>
+</body>
+</html>
+
+\\Frontend\\user\\css
+/* ===== USER PANEL CSS ===== */
+
+*{
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+}
+
+body{
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    min-height: 100vh;
+    padding: 20px;
+    color: #333;
+}
+
+h2{
+    text-align: center;
+    color: #fff;
+    margin-bottom: 20px;
+}
+
+/* MENU BOX */
+#menu{
+    background: #fff;
+    padding: 15px;
+    border-radius: 10px;
+    margin-bottom: 15px;
+    line-height: 2;
+}
+
+/* BUTTONS */
+button{
+    background: #667eea;
+    color: #fff;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: 0.3s;
+}
+
+button:hover{
+    background: #4c5fd7;
+}
+
+/* INPUT */
+input{
+    width: 100%;
+    padding: 10px;
+    margin: 10px 0;
+    border-radius: 6px;
+    border: 1px solid #ccc;
+}
+
+/* STATUS */
+h3{
+    margin-top: 20px;
+    color: #fff;
+}
+
+#status{
+    background: #fff;
+    padding: 10px;
+    border-radius: 6px;
+    margin-bottom: 10px;
+    font-weight: bold;
+    text-align: center;
+}
+
+/* VIDEO */
+video{
+    display: block;
+    margin: 0 auto;
+    width: 300px;
+    border-radius: 10px;
+    box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+}
+
+/* MOBILE RESPONSIVE */
+@media(max-width:600px){
+    body{
+        padding: 10px;
+    }
+
+    video{
+        width: 100%;
+    }
+}
+
+/* Top bar */
+.top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.logout-btn {
+  background: #d9534f;
+  color: white;
+  border: none;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+/* Main layout */
+.main-container {
+  display: flex;
+  gap: 30px;
+  margin-bottom: 20px;
+}
+
+/* Cart (Left) */
+.cart-section {
+  width: 250px;
+  padding: 12px;
+  border: 1px solid #ccc;
+}
+
+/* Order (Right) */
+.order-section {
+  flex: 1;
+  padding: 12px;
+  border: 1px solid #ccc;
+}
+
+.order-section input {
+  display: block;
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 6px;
+}
+
+.order-section button {
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+/* Menu + cart items */
+#menu div, #cart div {
+  margin-bottom: 8px;
+}
+
+
+\\Frontend\\user\\js
+
+// ---------------- Cart & DOM Elements ----------------
+let cart = [];
+const menuDiv = document.getElementById('menu');
+const nameInput = document.getElementById('name');
+const orders = document.getElementById('orders');
+const videoEl = document.getElementById('vid');
+const cartDiv = document.getElementById('cart');
+
+trackOrder(); // Initial call to track order
+
+// ---------------- Fetch Menu from Backend ----------------
+fetch("../../backend/api.php?action=menu")
+  .then(response => response.json())
+  .then(data => {
+    data.forEach(item => {
+      const div = document.createElement('div');
+      div.innerHTML = `
+        <strong>${item.name}</strong> - PKR ${item.price}
+        <button onclick="addToCart(${item.id}, '${item.name.replace(/'/g, "\\'")}')">
+          Add
+        </button>
+      `;
+      menuDiv.appendChild(div);
+    });
+  })
+  .catch(err => console.error("Menu fetch error:", err));
+
+// ---------------- Add to Cart ----------------
+function addToCart(id, name) {
+  let existing = cart.find(i => i.id === id);
+  if (existing) {
+    existing.qty++;
+  } else {
+    cart.push({ id, name, qty: 1 });
+  }
+  renderCart();
+}
+
+function renderCart() {
+  cartDiv.innerHTML = "";
+
+  if (cart.length === 0) {
+    cartDiv.innerHTML = "<em>Cart is empty</em>";
+    return;
+  }
+
+  cart.forEach(item => {
+    const div = document.createElement("div");
+    div.innerHTML = `
+      ${item.name} | Qty: ${item.qty}
+      <button onclick="removeFromCart(${item.id})">Remove</button>
+    `;
+    cartDiv.appendChild(div);
+  });
+}
+
+function removeFromCart(id) {
+  cart = cart.filter(i => i.id !== id);
+  renderCart();
+}
+
+// ---------------- Place Order ----------------
+function order() {
+  const customerName = nameInput.value.trim();
+  if (!customerName) return alert("Please enter your name");
+  if (cart.length === 0) return alert("Add items to cart first");
+
+  fetch("../../backend/api.php?action=order", {
+    method: "POST",
+    body: JSON.stringify({ name: customerName, items: cart })
+  })
+    .then(res => res.json())
+    .then(data => {
+      if (data.success) {
+        alert("Order placed successfully!");
+        cart = [];
+        renderCart();
+        trackOrder();
+      } else {
+        alert("Order failed. Try again.");
+      }
+    })
+    .catch(err => console.error("Order error:", err));
+}
+
+// ---------------- Track Latest Order ----------------
+let trackingInterval;
+
+
+
+function trackOrder() {
+  fetch("../../backend/api.php?action=track")
+    .then(res => res.json())
+    .then(data => {
+      console.log(data);
+      if (!data) return;
+      data.forEach(item => {
+        const div = document.createElement("div");
+        div.innerHTML = `
+      ${item.items} | Total: ${item.total} | Status: ${item.status}
+    `;
+        orders.appendChild(div);
+      });
+
+    })
+    .catch(err => console.error("Track error:", err));
+}
+
+// ---------------- Logout ----------------
+function logout() {
+  window.location.href = "../auth/login.html";
+}
+
+
+
+
+
+
